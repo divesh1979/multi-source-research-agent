@@ -1,6 +1,7 @@
 import json
 import streamlit as st
 from agent.graph import agent_app
+from schemas.research_state import create_initial_state
 from config import settings
 
 st.set_page_config(
@@ -11,14 +12,13 @@ st.set_page_config(
 )
 
 st.title("🤖 Advanced AI Web Agent for Multi-Source Research")
-st.caption("Powered by LangGraph parallel workflows • GPT-4o Pydantic synthesis • Google & Reddit APIs • BrightData Web Unlocker & Snapshot Manager")
+st.caption("LangGraph research workflow • Structured evidence-based synthesis • Web and Reddit search • Optional page scraping")
 
 # Sidebar Configuration
 with st.sidebar:
     st.header("⚙️ Agent Settings")
-    max_search = st.slider("Google Search Depth", 1, 10, settings.max_search_results)
+    max_search = st.slider("Web Search Result Limit", 1, 10, settings.max_search_results)
     max_reddit = st.slider("Reddit Discussion Limit", 1, 10, settings.max_reddit_posts)
-    use_fallbacks = st.checkbox("Enable Mock Fallback Engines", value=settings.use_mock_fallbacks)
     
     st.markdown("---")
     st.markdown("### 🛠️ Architecture Pipeline")
@@ -27,15 +27,13 @@ with st.sidebar:
      │
      ▼
 [Planner Node]
- ├──► Google Node
- ├──► Reddit Node
- └──► BrightData Node
-     │
-     ▼
+ ├──► Web Search ──► Scrape selected results ──┐
+ └──► Reddit Search ───────────────────────────┤
+                                               ▼
 [Aggregator Node]
      │
      ▼
-[Synthesis Node (GPT-4o)]
+[Synthesis Node (configured LLM)]
      │
      ▼
 [Pydantic Report]
@@ -45,32 +43,28 @@ with st.sidebar:
 with st.form("research_form"):
     query = st.text_input(
         "Enter Research Topic or Engineering Question:",
-        value="Compare DeepSeek-R1 and GPT-4o for complex multi-step tool use and agentic coding"
+        value="Evaluate LangGraph for a production Python agent: maintenance, documentation, and trade-offs"
     )
     submit_button = st.form_submit_button("🚀 Run Multi-Source Research Agent", type="primary")
 
-if submit_button and query:
+if submit_button and query.strip():
     st.info(f"Initiating LangGraph parallel execution workflow for: **'{query}'**")
+    initial_state = create_initial_state(
+        query,
+        max_search_results=max_search,
+        max_reddit_posts=max_reddit,
+    )
     
-    initial_state = {
-        "original_query": query,
-        "expanded_queries": [],
-        "google_results": [],
-        "reddit_results": [],
-        "scraped_snapshots": [],
-        "aggregated_context": "",
-        "final_report": None,
-        "execution_logs": [],
-        "error_count": 0
-    }
-    
-    with st.spinner("Executing parallel graph nodes (Google, Reddit, BrightData)..."):
+    with st.spinner("Running the research workflow..."):
         final_state = agent_app.invoke(initial_state)
         
     report = final_state.get("final_report", {})
     
     if report:
-        st.success("✅ Research synthesis completed successfully!")
+        if report.get("citations"):
+            st.success(f"Research completed using {len(report['citations'])} retrieved source(s).")
+        else:
+            st.warning("No external sources were retrieved; conclusions are unavailable.")
         
         # Tabs layout
         tab1, tab2, tab3, tab4, tab5 = st.tabs([
@@ -78,7 +72,7 @@ if submit_button and query:
             "🔍 Key Findings", 
             "📊 Multi-Source Sentiment", 
             "📄 Detailed Report", 
-            "📚 Source Bibliography"
+            "📚 Retrieved Sources"
         ])
         
         with tab1:
@@ -117,9 +111,12 @@ if submit_button and query:
             st.markdown(report.get("detailed_analysis", ""))
             
         with tab5:
-            st.subheader("Verified Source Bibliography")
+            st.subheader("Retrieved Sources")
             for cite in report.get("citations", []):
-                st.markdown(f"- **[{cite.get('source_id')}] [{cite.get('title')}]({cite.get('url')})** ({cite.get('platform')}) - Relevance: `{cite.get('relevance_score')}`")
+                st.markdown(
+                    f"- **[{cite.get('source_id')}] [{cite.get('title')}]"
+                    f"({cite.get('url')})** ({cite.get('platform')})"
+                )
                 
         # Export Options
         st.markdown("---")

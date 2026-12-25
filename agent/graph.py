@@ -17,13 +17,8 @@ def build_research_graph():
     Constructs and compiles the parallel multi-source LangGraph StateGraph.
     
     Graph Topology:
-        [START] -> planner_node
-                     |
-                     +---> google_node -------+
-                     |                        |
-                     +---> reddit_node -------+---> aggregate_node -> synthesis_node -> [END]
-                     |                        |
-                     +---> scraping_node -----+
+        [START] -> planner -> google -> scraping --+
+                     +----> reddit ---------------+-> aggregate -> synthesis -> [END]
     """
     workflow = StateGraph(AgentState)
     
@@ -38,15 +33,13 @@ def build_research_graph():
     # Set Entry Point
     workflow.set_entry_point("planner")
     
-    # Parallel Fan-Out Edges from Planner Node
+    # Search and Reddit run concurrently. Scraping waits for search results.
     workflow.add_edge("planner", "google")
     workflow.add_edge("planner", "reddit")
-    workflow.add_edge("planner", "scraping")
+    workflow.add_edge("google", "scraping")
     
-    # Fan-In Edges from Parallel Sources to Aggregator Node
-    workflow.add_edge("google", "aggregate")
-    workflow.add_edge("reddit", "aggregate")
-    workflow.add_edge("scraping", "aggregate")
+    # Wait for both the Reddit branch and the search -> scrape branch.
+    workflow.add_edge(["google", "reddit", "scraping"], "aggregate")
     
     # Sequential Final Synthesis Pipeline
     workflow.add_edge("aggregate", "synthesis")

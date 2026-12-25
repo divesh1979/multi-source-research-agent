@@ -34,7 +34,6 @@ class Settings(BaseSettings):
     snapshot_dir: Path = Path(os.getenv("SNAPSHOT_DIR", default_snapshot_dir))
     max_search_results: int = int(os.getenv("MAX_SEARCH_RESULTS", "5"))
     max_reddit_posts: int = int(os.getenv("MAX_REDDIT_POSTS", "5"))
-    use_mock_fallbacks: bool = os.getenv("USE_MOCK_FALLBACKS", "true").lower() == "true"
 
     model_config = ConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 

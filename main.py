@@ -1,4 +1,3 @@
-import sys
 import argparse
 import logging
 from rich.console import Console
@@ -7,6 +6,7 @@ from rich.markdown import Markdown
 from rich.table import Table
 from rich.progress import Progress, SpinnerColumn, TextColumn
 from agent.graph import agent_app
+from schemas.research_state import create_initial_state
 
 logging.basicConfig(level=logging.ERROR)
 console = Console()
@@ -15,22 +15,12 @@ def run_cli_research(query: str):
     console.print(Panel.fit(
         f"[bold cyan]Advanced AI Multi-Source Research Agent[/bold cyan]\n"
         f"[yellow]Topic:[/yellow] {query}\n"
-        f"[dim]LangGraph Parallel Workflows • Google • Reddit • BrightData Scraper • GPT-4o[/dim]",
+        f"[dim]LangGraph workflow • Web search • Reddit • Optional page scraper • Configured LLM[/dim]",
         title="🤖 AI Research Agent",
         border_style="cyan"
     ))
 
-    initial_state = {
-        "original_query": query,
-        "expanded_queries": [],
-        "google_results": [],
-        "reddit_results": [],
-        "scraped_snapshots": [],
-        "aggregated_context": "",
-        "final_report": None,
-        "execution_logs": [],
-        "error_count": 0
-    }
+    initial_state = create_initial_state(query)
 
     with Progress(
         SpinnerColumn(),
@@ -48,6 +38,8 @@ def run_cli_research(query: str):
     if not report:
         console.print("[bold red]Failed to generate research report.[/bold red]")
         return
+    if not report.get("citations"):
+        console.print("[bold yellow]No sources were retrieved; this report has no evidence-backed findings.[/bold yellow]")
 
     # Print Executive Summary
     console.print("\n", Panel(
@@ -90,7 +82,7 @@ def run_cli_research(query: str):
     ))
 
     # Print Source Citations
-    citations_table = Table(title="📚 Verified Source Bibliography", border_style="cyan")
+    citations_table = Table(title="📚 Retrieved Sources", border_style="cyan")
     citations_table.add_column("ID", style="bold cyan")
     citations_table.add_column("Platform", style="green")
     citations_table.add_column("Title", style="white")
@@ -107,7 +99,7 @@ def run_cli_research(query: str):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Advanced AI Web Agent for Multi-Source Research")
-    parser.add_argument("--query", type=str, default="DeepSeek-R1 vs GPT-4o architecture comparison for agentic coding", help="Research topic prompt")
+    parser.add_argument("--query", type=str, default="LangGraph Python package maintenance and release history", help="Engineering research topic")
     args = parser.parse_args()
     
     run_cli_research(args.query)

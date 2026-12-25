@@ -1,100 +1,87 @@
-# Multi-Source AI Research Agent
+# Engineering Research Agent
 
-A parallel AI research agent built using **LangGraph**, **LangChain**, **GPT-4o**, and **Pydantic**. It queries Google Search, Reddit discussions, and scrapes deep web pages concurrently via BrightData API, then synthesizes the data into structured reports with verified source citations.
+A LangGraph application for collecting engineering-related web and Reddit sources,
+scraping selected search results, and producing a structured research report. The CLI,
+Streamlit dashboard, and FastAPI endpoint share the same workflow.
 
----
+The agent reports only sources returned by its configured providers. If retrieval or
+LLM synthesis is unavailable, it returns an explicit insufficient-evidence or
+source-only report rather than presenting fabricated research as real.
 
-## Key Features
+## Workflow
 
-- **LangGraph Parallel Workflow**: Uses a state graph to fan-out queries across multiple sources concurrently (`google_node`, `reddit_node`, `scraping_node`) before merging them in an aggregation node.
-- **Pydantic Structured Output**: Enforces strict typing (`ResearchReport`, `SourceCitation`, `KeyFinding`, `SentimentOverview`) via GPT-4o `with_structured_output` to prevent malformed responses.
-- **BrightData Scraping & Local Snapshots**: Real-time web scraping with HTML-to-Markdown conversion and local timestamped caching under `snapshots/`.
-- **Dual Interfaces**: 
-  - **CLI (`main.py`)**: Terminal UI with progress spinners, formatted markdown, and summary tables.
-  - **Streamlit Web App (`app.py`)**: Interactive web dashboard to run queries, view live progress, inspect snapshots, and export JSON/Markdown.
-- **Offline / Fallback Support**: Runs with fallback search and scraping engines if API keys are not provided.
-
----
-
-## Architecture Overview
-
-```
-                          ┌──► Google Search Node ──────┐
-                          │                             │
-[User Query] ──► [Planner] ├──► Reddit Node ─────────────┼──► [Aggregator] ──► [GPT-4o Synthesis] ──► [Structured Report]
-                          │                             │
-                          └──► BrightData Scraper Node ─┘
+```text
+Query
+  -> Planner
+  -> Web search ---------> Scrape selected search results --+
+  -> Reddit search -----------------------------------------+-> Aggregate
+                                                               -> Synthesis
+                                                               -> Report
 ```
 
----
+Web search and Reddit retrieval run concurrently. Scraping waits for web search to
+finish, so it can use actual search-result URLs. Search and Reddit query plans are
+passed to their respective source tools.
 
-## Setup & Installation
+## Setup
 
-### 1. Clone the repository
 ```bash
-git clone https://github.com/divesh1979/multi-source-research-agent.git
-cd multi-source-research-agent
-```
-
-### 2. Create virtual environment & install requirements
-```bash
-python3 -m venv venv
-source venv/bin/activate
-pip install -r requirements.txt
-```
-
-### 3. Configure environment variables
-Copy `.env.example` to `.env` and set your API keys:
-```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements-local.txt
 cp .env.example .env
 ```
-*(If left empty, the project automatically uses built-in mock/fallback engines for testing).*
 
----
+Set the provider credentials you want to use in `.env`. Search can use SerpAPI or
+Tavily and then tries DuckDuckGo; Reddit can use PRAW credentials or its public
+search endpoint. OpenAI and Bright Data are optional. If providers return no usable
+results, the report says so instead of inventing source records.
 
-## How to Run
+Do not commit `.env` or share its credentials.
 
-### Command Line Interface (CLI)
+## Run
+
+CLI:
+
 ```bash
-python main.py --query "DeepSeek-R1 vs GPT-4o architecture comparison for agentic coding"
+python main.py --query "LangGraph Python package maintenance and release history"
 ```
 
-### Streamlit Web Dashboard
+Streamlit dashboard:
+
 ```bash
 streamlit run app.py
 ```
 
----
+The dashboard's search and Reddit limits apply to that run. The API is defined in
+`api/index.py` and is configured for Vercel by `vercel.json`.
 
-## Testing
-Run unit and integration tests with Pytest:
+## Report and evidence
+
+The report schema is in `schemas/output_models.py`. The bibliography is created from
+retrieved result URLs, not from LLM-generated citation metadata. Finding citation IDs
+are restricted to those retrieved URLs. Relevance is left unset because this version
+does not calculate a relevance score.
+
+This improves traceability but does not independently prove a source is accurate or
+that it supports every generated sentence. Review cited sources before relying on
+important claims. The current project runs a research workflow on demand; scheduled
+monitoring, historical comparisons, notifications, and domain-specific source
+connectors are future extensions.
+
+## Tests
+
 ```bash
 pytest tests/ -v
 ```
 
----
+Tests use mocked provider responses for graph behavior and do not require live search
+or Reddit access.
 
-## Project Structure
+## Main project areas
 
-```
-multi-source-research-agent/
-├── agent/
-│   ├── graph.py             # LangGraph StateGraph pipeline configuration
-│   └── nodes.py             # Parallel search and LLM synthesis nodes
-├── schemas/
-│   ├── research_state.py    # AgentState TypedDict for state propagation
-│   └── output_models.py     # Pydantic v2 schemas for report output
-├── tools/
-│   ├── google_search.py     # Google Search tool (SerpAPI / Tavily / DDG)
-│   ├── reddit_search.py     # Reddit discussion scraper (PRAW / JSON API)
-│   └── brightdata_scraper.py # BrightData REST scraper + SnapshotManager
-├── prompts/
-│   └── templates.py         # LangChain ChatPromptTemplate definitions
-├── config.py                # Environment settings & config
-├── main.py                  # CLI application entrypoint
-├── app.py                   # Streamlit dashboard entrypoint
-├── tests/
-│   └── test_agent.py        # Pytest test suite
-├── requirements.txt         # Dependencies
-└── README.md                # Project documentation
-```
+- `agent/graph.py`, `agent/nodes.py`: LangGraph topology and node behavior.
+- `schemas/`: workflow state and report models.
+- `tools/`: web search, Reddit retrieval, scraping, and snapshot persistence.
+- `prompts/templates.py`: query-planning and evidence-based synthesis prompts.
+- `main.py`, `app.py`, `api/index.py`: CLI, dashboard, and API entry points.

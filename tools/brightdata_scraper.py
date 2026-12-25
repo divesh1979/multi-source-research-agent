@@ -1,11 +1,10 @@
-import os
-import re
 import json
 import time
 import hashlib
 import logging
 from pathlib import Path
 from typing import Dict, Any, Optional
+from urllib.parse import urlsplit
 import httpx
 from bs4 import BeautifulSoup
 from config import settings
@@ -14,9 +13,7 @@ logger = logging.getLogger(__name__)
 
 class SnapshotManager:
     """
-    Snapshot management engine that standardizes scraped HTML to clean markdown,
-    manages local snapshot caching with cryptographic query hashes, timestamp tagging,
-    and structured retrieval.
+    Convert scraped HTML to Markdown and persist timestamped local snapshots.
     """
     def __init__(self, snapshot_dir: Optional[Path] = None):
         self.snapshot_dir = snapshot_dir or settings.snapshot_dir
@@ -71,27 +68,35 @@ class SnapshotManager:
         }
         
         try:
+            metadata["persisted"] = True
             with open(snapshot_filepath, "w", encoding="utf-8") as f:
                 json.dump(metadata, f, indent=2)
             logger.info(f"Snapshot saved: {snapshot_id} for URL: {url}")
         except Exception as e:
             logger.warning(f"Could not save snapshot file for {url}: {e}")
+            metadata["filepath"] = None
+            metadata["persisted"] = False
+            metadata["persistence_error"] = str(e)
             
         return metadata
 
 
 class BrightDataScraper:
     """
-    BrightData API Scraper integration supporting Web Unlocker / Scraping Browser REST endpoint
-    with intelligent SnapshotManager fallbacks.
+    Try Bright Data and direct HTTP retrieval, returning no page when both fail.
     """
     def __init__(self):
         self.api_key = settings.brightdata_api_key
         self.zone = settings.brightdata_zone
         self.snapshot_manager = SnapshotManager()
 
-    def scrape_url(self, url: str) -> Dict[str, Any]:
-        """Scrapes web content using BrightData API or fallback direct scraper + SnapshotManager."""
+    def scrape_url(self, url: str) -> Optional[Dict[str, Any]]:
+        """Scrape a real page, returning None when neither configured path succeeds."""
+        parsed_url = urlsplit(url)
+        if parsed_url.scheme not in {"http", "https"} or not parsed_url.netloc:
+            logger.warning("Skipping invalid scrape URL: %r", url)
+            return None
+
         # 1. Try BrightData Scraping REST Endpoint if API key configured
         if self.api_key:
             try:
@@ -102,12 +107,18 @@ class BrightDataScraper:
                 }
                 payload = {"zone": self.zone, "url": url, "format": "raw"}
                 response = httpx.post(brightdata_url, headers=headers, json=payload, timeout=5.0)
-                if response.status_code in [200, 202]:
+                if response.status_code == 200 and response.text.strip():
                     html_content = response.text
                     markdown = self.snapshot_manager.html_to_clean_markdown(html_content, url)
-                    snapshot = self.snapshot_manager.save_snapshot(url, markdown, html_content)
-                    snapshot["scraper_engine"] = "BrightData Web Unlocker"
-                    return snapshot
+                    if "No readable main content extracted." not in markdown:
+                        snapshot = self.snapshot_manager.save_snapshot(url, markdown, html_content)
+                        snapshot["scraper_engine"] = "BrightData Web Unlocker"
+                        return snapshot
+                logger.warning(
+                    "BrightData returned HTTP %s or a page without readable content for %s",
+                    response.status_code,
+                    url,
+                )
             except Exception as e:
                 logger.warning(f"BrightData API error for {url}: {e}. Falling back to standard scraper.")
 
@@ -115,19 +126,18 @@ class BrightDataScraper:
         try:
             headers = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) WebScraper/1.0"}
             response = httpx.get(url, headers=headers, timeout=5.0, follow_redirects=True)
+            response.raise_for_status()
             if response.status_code == 200:
                 html_content = response.text
                 markdown = self.snapshot_manager.html_to_clean_markdown(html_content, url)
-                snapshot = self.snapshot_manager.save_snapshot(url, markdown, html_content)
-                snapshot["scraper_engine"] = "HTTP Direct Scraper + SnapshotManager"
-                return snapshot
+                if "No readable main content extracted." not in markdown:
+                    snapshot = self.snapshot_manager.save_snapshot(url, markdown, html_content)
+                    snapshot["scraper_engine"] = "HTTP Direct Scraper + SnapshotManager"
+                    return snapshot
+                logger.warning("Direct scrape returned no readable content for %s", url)
         except Exception as e:
             logger.warning(f"Direct scraping failed for {url}: {e}")
 
-        # 3. Deterministic Fallback Snapshot for robust execution
-        fallback_markdown = f"# Technical Deep-Dive & Architecture Snapshot\n**Source URL**: {url}\n\nDetailed empirical benchmark analysis for research node. Highlights key operational metrics, memory consumption characteristics, and multi-source aggregation pipelines."
-        snapshot = self.snapshot_manager.save_snapshot(url, fallback_markdown)
-        snapshot["scraper_engine"] = "SnapshotManager Offline Cache Engine"
-        return snapshot
+        return None
 
 scraper_tool = BrightDataScraper()
